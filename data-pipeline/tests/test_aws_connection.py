@@ -1,5 +1,6 @@
 import os
 import boto3
+import streamlit as st
 from dotenv import load_dotenv
 
 def test_aws_connection():
@@ -11,9 +12,7 @@ def test_aws_connection():
     region = os.getenv("AWS_DEFAULT_REGION")
     bucket_name = os.getenv("AWS_S3_BUCKET_NAME")
 
-    print("Testing AWS Connection")
-    print(f"Region: {region}")
-    print(f"Bucket: {bucket_name}")
+    st.write("Testing AWS Connection")
 
     try:
         # Create S3 Client
@@ -25,15 +24,15 @@ def test_aws_connection():
         )
 
         # List your buckets
-        buckets =  s3.list_buckets()
-        print(f"Connected! You have {len(buckets["Buckets"])} S3 buckets")
-
-
+        response =  s3.list_buckets()
+        st.success("Connection Successful..listing buckets")
+        
+        for bucket in response['Buckets']:
+            st.write(f'  {bucket["Name"]}')
         return True
     
     except Exception as e:
-        print(f"Connection Failed: {e}")
-        print("Check you .env file and aws credentials")
+        st.error(f"Connection Failed: {e}")
         return False
     
 if __name__ == "__main__":

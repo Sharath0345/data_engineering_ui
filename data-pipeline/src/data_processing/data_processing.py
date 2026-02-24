@@ -6,67 +6,72 @@ Download data from S3, clean it, transform it, and upload results back to S3.
 import os
 import boto3
 import pandas as pd
+import streamlit as st
 from pathlib import Path
 from dotenv import load_dotenv
 from datetime import datetime
 import tempfile
 
-def process_ecommerce_data():
+def process_ecommerce_data(bucket_name=None):
     """Download, process, and upload e-commerce data"""
     
-    print("Starting data processing...")
+    st.write("Starting data processing...")
     
     # Load environment variables
     load_dotenv()
-    bucket_name = os.getenv('AWS_S3_BUCKET_NAME')
+    if bucket_name is None:
+        bucket_name = os.getenv('AWS_S3_BUCKET_NAME')
     region = os.getenv('AWS_DEFAULT_REGION', 'us-east-1')
     
     if not bucket_name:
-        print("ERROR: AWS_S3_BUCKET_NAME not found in .env file!")
+        st.error("ERROR: AWS_S3_BUCKET_NAME not found in .env file!")
         return False
     
-    print(f"Processing data from bucket: {bucket_name}")
-    
+    st.write(f"Processing data from bucket: {bucket_name}")
     try:
         # Create S3 client
         s3 = boto3.client('s3',region_name=region)
         
         # Step 1: Download data from S3
-        print("\nStep 1: Downloading data from S3...")
+        st.write("\nStep 1: Downloading data from S3...")
         datasets = download_data_from_s3(s3, bucket_name)
+        if not datasets:
+           st.error("ERROR: No data to process. Upload CSV files via Data ingestion first.")
+           return False
+        # st.success(f"datasets found: **{datasets}**")
         
         # Step 2: Clean and transform data
-        print("\nStep 2: Cleaning and transforming data...")
+        st.write("\nStep 2: Cleaning and transforming data...")
         processed_datasets = transform_data(datasets)
+        st.write(f"Processed datasets: **{processed_datasets}**")
         
         # Step 3: Create business metrics
-        print("\nStep 3: Creating business metrics...")
+        st.write("\nStep 3: Creating business metrics...")
         business_metrics = create_business_metrics(processed_datasets)
         
         # Step 4: Upload processed data back to S3
-        print("\nStep 4: Uploading processed data to S3...")
+        st.write("\nStep 4: Uploading processed data to S3...")
         upload_success = upload_processed_data(s3, bucket_name, processed_datasets, business_metrics)
         
         if upload_success:
-            print("\nSUCCESS: Data processing pipeline completed!")
+            st.success("\nSUCCESS: Data processing pipeline completed!")
             return True
         else:
-            print("\nERROR: Failed to upload processed data")
+            st.error("\nERROR: Failed to upload processed data")
             return False
             
     except Exception as e:
-        print(f"ERROR: Data processing failed: {e}")
+        st.error(f"ERROR: Data processing failed: {e}")
         return False
 
 def download_data_from_s3(s3,bucket_name):
 
     datasets ={}
-
     data_files = ['customers.csv','products.csv','orders.csv','order_items.csv','reviews.csv']
 
     for file_name in data_files:
         try:
-            print(f'Downloading {file_name}...')
+            st.write(f'Downloading {file_name}...')
 
             s3_key = f"raw-data/{file_name}"
             local_path = os.path.join(tempfile.gettempdir(),file_name)
@@ -78,12 +83,11 @@ def download_data_from_s3(s3,bucket_name):
 
             datasets[dataset_name] = df
 
-            print(f'Loaded {dataset_name}: {len(df)} records')
+            st.success(f'Loaded {dataset_name}: {len(df)} records')
 
             os.remove(local_path)
-        
         except Exception as e:
-            print(f"Failed to download {file_name}: {e}")
+            st.error(f"Failed to download {file_name}: {e}")
 
     return datasets
 
@@ -104,18 +108,15 @@ def transform_data(datasets):
         customers['registration_date'] = pd.to_datetime(customers['registration_date'])
 
         # Calculate age
-
         customers['age'] = (datetime.now() - customers['date_of_birth']).dt.days // 365
 
         # Create age groups
-
         customers['age_group'] = pd.cut(customers['age'], bins = [0, 25, 35, 50, 65, 100],
                                         labels = ['18-25','26-35','36-50','51-65','65+'])
 
         processed['customers_clean'] = customers
 
-        print(f'Processed customers: {len(customers)} records')
-
+        st.success(f'Processed customers: {len(customers)} records')
 
             # Process products data
     if 'products' in datasets:
@@ -128,13 +129,12 @@ def transform_data(datasets):
         products['price'] = pd.to_numeric(products['price'], errors = 'coerce')
 
         # Create age groups
-
         products['price_category'] = pd.cut(products['price'], bins = [0, 50, 150, 500, float('inf')],
                                         labels = ['Budget','Mid-range','Premium','Luxury'])
 
         processed['products_clean'] = products
 
-        print(f'Processed products: {len(products)} records')
+        st.success(f'Processed products: {len(products)} records')
 
             # Process orders data
     if 'orders' in datasets:
@@ -147,14 +147,12 @@ def transform_data(datasets):
         orders['total_amount'] = pd.to_numeric(orders['total_amount'], errors = 'coerce')
 
         # Extract month and year for seasonal analysis
-
         orders['order_month'] = orders['order_date'].dt.month
         orders['order_year'] = orders['order_date'].dt.year
 
         processed['orders_clean'] = orders
 
-        print(f'Processed orders: {len(orders)} records')
-
+        st.success(f'Processed orders: {len(orders)} records')
 
             # Process order items data
     if 'order_items' in datasets:
@@ -165,13 +163,11 @@ def transform_data(datasets):
         order_items['unit_price'] = pd.to_numeric(order_items['unit_price'], errors = 'coerce')
 
         # Calculate total price per item
-
         order_items['total_price'] = order_items['quantity']*order_items['unit_price']
 
         processed['order_items_clean'] = order_items
 
-        print(f'Processed order_items: {len(order_items)} records')
-
+        st.success(f'Processed order_items: {len(order_items)} records')
 
 
             # Process review data
@@ -194,7 +190,7 @@ def transform_data(datasets):
 
         processed['reviews_clean'] = reviews
 
-        print(f'Processed reviews: {len(reviews)} records')
+        st.success(f'Processed reviews: {len(reviews)} records')
     
     return processed
 
@@ -203,7 +199,6 @@ def create_business_metrics(processed_datasets):
     metrics = {}
 
     # Customer metric
-
     if 'customers_clean' in processed_datasets and 'orders_clean' in processed_datasets:
         customers = processed_datasets['customers_clean']
         orders = processed_datasets['orders_clean']
@@ -219,12 +214,11 @@ def create_business_metrics(processed_datasets):
         customer_metrics = customer_metrics.reset_index()
 
         # Merge with customer data
-
         customer_metrics = customer_metrics.merge(customers[['customer_id','age_group']])
 
         metrics['customer_metrics'] = customer_metrics
 
-        print(f'Created customer metrics: {len(customer_metrics)} customers')
+        st.success(f'Created customer metrics: {len(customer_metrics)} customers')
 
     # Product performance metrics
 
@@ -246,7 +240,7 @@ def create_business_metrics(processed_datasets):
         product_metrics = product_metrics.merge(products[['product_id', 'product_name', 'category', 'price']], on='product_id')
         
         metrics['product_metrics'] = product_metrics
-        print(f"Created product metrics: {len(product_metrics)} products")
+        st.success(f"Created product metrics: {len(product_metrics)} products")
 
     # Monthly sales trends
 
@@ -262,7 +256,7 @@ def create_business_metrics(processed_datasets):
         monthly_sales = monthly_sales.reset_index()
         
         metrics['monthly_sales'] = monthly_sales
-        print(f"Created monthly sales trends: {len(monthly_sales)} months")
+        st.success(f"Created monthly sales trends: {len(monthly_sales)} months")
     
     return metrics
 
@@ -282,14 +276,14 @@ def upload_processed_data(s3,bucket_name,processed,metrics):
             s3_key = f"processed/{dataset_name}.csv"
             s3.upload_file(local_path,bucket_name,s3_key)
 
-            print(f"Uploaded {dataset_name}: {len(df)} records")
+            st.write(f"Uploaded {dataset_name}: {len(df)} records")
             upload_count += 1
 
             # Clean up
             os.remove(local_path)
 
         except Exception as e:
-            print(f"Failed to upload {dataset_name}: {e}")
+            st.error(f"Failed to upload {dataset_name}: {e}")
 
         # Upload business metrics
     for metric_name, df in metrics.items():
@@ -302,14 +296,14 @@ def upload_processed_data(s3,bucket_name,processed,metrics):
             s3_key = f"processed/metrics/{metric_name}.csv"
             s3.upload_file(local_path,bucket_name,s3_key)
 
-            print(f"Uploaded {metric_name}: {len(df)} records")
+            st.write(f"Uploaded {metric_name}: {len(df)} records")
             upload_count += 1
 
             # Clean up
             os.remove(local_path)
 
         except Exception as e:
-            print(f"Failed to upload {metric_name}: {e}")
+            st.error(f"Failed to upload {metric_name}: {e}")
 
     return upload_count == total_files
 
@@ -317,10 +311,8 @@ def upload_processed_data(s3,bucket_name,processed,metrics):
 
 if __name__ == "__main__":
 
-    success = process_ecommerce_data()
-
+    success = process_ecommerce_data(bucket_name=None)
     if success:
-        print("\nNext step: Orchestration with Prefect!")
-
+        st.success("\nNext step: Orchestration with Prefect!")
     else:
-        print("\nFix the errors and try again")
+        st.error("\nFix the errors and try again")

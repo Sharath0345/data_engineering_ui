@@ -6,6 +6,7 @@ Download data from S3, clean it, transform it, and upload results back to S3.
 import os
 import boto3
 import pandas as pd
+import streamlit as st
 from pathlib import Path
 from dotenv import load_dotenv
 from datetime import datetime
@@ -17,8 +18,8 @@ from prefect import flow, task, get_run_logger
 @task(name="download_data_from_s3",retries=2,retry_delay_seconds=30,cache_policy=None)
 def download_data_from_s3(s3,bucket_name):
 
-    logger = get_run_logger()
-    logger.info("Starting data download from s3")
+    # logger = get_run_logger()
+    st.write("Starting data download from s3")
 
     datasets ={}
 
@@ -26,7 +27,7 @@ def download_data_from_s3(s3,bucket_name):
 
     for file_name in data_files:
         try:
-            print(f'Downloading {file_name}...')
+            st.write(f'Downloading {file_name}...')
 
             s3_key = f"raw-data/{file_name}"
             local_path = os.path.join(tempfile.gettempdir(),file_name)
@@ -38,19 +39,19 @@ def download_data_from_s3(s3,bucket_name):
 
             datasets[dataset_name] = df
 
-            logger.info(f'Loaded {dataset_name}: {len(df)} records')
+            st.success(f'Loaded {dataset_name}: {len(df)} records')
 
             os.remove(local_path)
         
         except Exception as e:
-            logger.error(f"Failed to download {file_name}: {e}")
+            st.error(f"Failed to download {file_name}: {e}")
 
     return datasets
 
 @task(name="transform_data",retries=1)
 def transform_data(datasets):
 
-    logger = get_run_logger()
+    # logger = get_run_logger()
     
     processed = {}
 
@@ -75,7 +76,7 @@ def transform_data(datasets):
                                         labels = ['18-25','26-35','36-50','51-65','65+'])
 
         processed['customers_clean'] = customers
-        logger.info(f'Processed customers: {len(customers)} records')
+        st.success(f'Processed customers: {len(customers)} records')
 
 
 
@@ -96,7 +97,7 @@ def transform_data(datasets):
 
         processed['products_clean'] = products
 
-        logger.info(f'Processed products: {len(products)} records')
+        st.success(f'Processed products: {len(products)} records')
 
             # Process orders data
     if 'orders' in datasets:
@@ -115,7 +116,7 @@ def transform_data(datasets):
 
         processed['orders_clean'] = orders
 
-        logger.info(f'Processed orders: {len(orders)} records')
+        st.success(f'Processed orders: {len(orders)} records')
 
 
             # Process order items data
@@ -132,7 +133,7 @@ def transform_data(datasets):
 
         processed['order_items_clean'] = order_items
 
-        logger.info(f'Processed order_items: {len(order_items)} records')
+        st.success(f'Processed order_items: {len(order_items)} records')
 
 
 
@@ -156,14 +157,14 @@ def transform_data(datasets):
 
         processed['reviews_clean'] = reviews
 
-        logger.info(f'Processed reviews: {len(reviews)} records')
+        st.success(f'Processed reviews: {len(reviews)} records')
     
     return processed
 
 @task(name="create_business_metrics",retries=1)
 def create_business_metrics(processed_datasets):
 
-    logger = get_run_logger()
+    # logger = get_run_logger()
     metrics = {}
 
     # Customer metric
@@ -188,7 +189,7 @@ def create_business_metrics(processed_datasets):
 
         metrics['customer_metrics'] = customer_metrics
 
-        logger.info(f'Created customer metrics: {len(customer_metrics)} customers')
+        st.success(f'Created customer metrics: {len(customer_metrics)} customers')
 
     # Product performance metrics
 
@@ -210,7 +211,7 @@ def create_business_metrics(processed_datasets):
         product_metrics = product_metrics.merge(products[['product_id', 'product_name', 'category', 'price']], on='product_id')
         
         metrics['product_metrics'] = product_metrics
-        logger.info(f"Created product metrics: {len(product_metrics)} products")
+        st.success(f"Created product metrics: {len(product_metrics)} products")
 
     # Monthly sales trends
 
@@ -226,14 +227,14 @@ def create_business_metrics(processed_datasets):
         monthly_sales = monthly_sales.reset_index()
         
         metrics['monthly_sales'] = monthly_sales
-        logger.info(f"Created monthly sales trends: {len(monthly_sales)} months")
+        st.success(f"Created monthly sales trends: {len(monthly_sales)} months")
     
     return metrics
 
 @task(name="upload_processed_data",retries=2,retry_delay_seconds=45,cache_policy=None)
 def upload_processed_data(s3,bucket_name,processed,metrics):
 
-    logger = get_run_logger()
+    # logger = get_run_logger()
     upload_count = 0
     total_files = len(processed) + len(metrics)
 
@@ -248,14 +249,14 @@ def upload_processed_data(s3,bucket_name,processed,metrics):
             s3_key = f"processed/{dataset_name}.csv"
             s3.upload_file(local_path,bucket_name,s3_key)
 
-            logger.info(f"Uploaded {dataset_name}: {len(df)} records")
+            st.success(f"Uploaded {dataset_name}: {len(df)} records")
             upload_count += 1
 
             # Clean up
             os.remove(local_path)
 
         except Exception as e:
-            logger.error(f"Failed to upload {dataset_name}: {e}")
+            st.error(f"Failed to upload {dataset_name}: {e}")
 
         # Upload business metrics
     for metric_name, df in metrics.items():
@@ -268,75 +269,73 @@ def upload_processed_data(s3,bucket_name,processed,metrics):
             s3_key = f"processed/metrics/{metric_name}.csv"
             s3.upload_file(local_path,bucket_name,s3_key)
 
-            logger.info(f"Uploaded {metric_name}: {len(df)} records")
+            st.success(f"Uploaded {metric_name}: {len(df)} records")
             upload_count += 1
 
             # Clean up
             os.remove(local_path)
 
         except Exception as e:
-            logger.error(f"Failed to upload {metric_name}: {e}")
+            st.error(f"Failed to upload {metric_name}: {e}")
 
     return upload_count == total_files
 
 
 @flow(name="ecommerce_etl_pipeline")
-def process_ecommerce_data():
-    """Download, process, and upload e-commerce data"""
+def process_ecommerce_data(bucket_name=None):
+    """Download, process, and upload e-commerce data. bucket_name can be passed from UI or from env."""
     
-    logger=get_run_logger()
+    # logger = get_run_logger()
     
-    logger.info("Starting data processing with Prefect Orchestration")
+    st.write("Starting data processing with Prefect Orchestration")
     
-    # Load environment variables
     load_dotenv()
-    bucket_name = os.getenv('AWS_S3_BUCKET_NAME')
+    if bucket_name is None:
+        bucket_name = os.getenv('AWS_S3_BUCKET_NAME')
     region = os.getenv('AWS_DEFAULT_REGION', 'us-east-1')
     
     if not bucket_name:
-        logger.error("ERROR: AWS_S3_BUCKET_NAME not found in .env file!")
+        st.error("ERROR: No bucket_name provided and AWS_S3_BUCKET_NAME not set in .env!")
         return False
     
-    logger.info(f"Processing data from bucket: {bucket_name}")
+    st.write(f"Processing data from bucket: {bucket_name}")
     
     try:
         # Create S3 client
         s3 = boto3.client('s3',region_name=region)
         
         # Step 1: Download data from S3
-        logger.info("Step 1: Downloading data from S3...")
+        st.write("Step 1: Downloading data from S3...")
         datasets = download_data_from_s3(s3, bucket_name)
         
         # Step 2: Clean and transform data
-        logger.info("Step 2: Cleaning and transforming data...")
+        st.write("Step 2: Cleaning and transforming data...")
         processed_datasets = transform_data(datasets)
         
         # Step 3: Create business metrics
-        logger.info("Step 3: Creating business metrics...")
+        st.write("Step 3: Creating business metrics...")
         business_metrics = create_business_metrics(processed_datasets)
         
         # Step 4: Upload processed data back to S3
-        logger.info("Step 4: Uploading processed data to S3...")
+        st.write("Step 4: Uploading processed data to S3...")
         upload_success = upload_processed_data(s3, bucket_name, processed_datasets, business_metrics)
         
         if upload_success:
-            logger.info("SUCCESS: Data processing pipeline completed!")
+            st.success("SUCCESS: Data processing pipeline completed!")
             return True
         else:
-            logger.error("ERROR: Failed to upload processed data")
+            st.error("ERROR: Failed to upload processed data")
             return False
             
     except Exception as e:
-        logger.error(f"ERROR: Data processing failed: {e}")
+        st.error(f"ERROR: Data processing failed: {e}")
         return False
 
 
 if __name__ == "__main__":
 
     success = process_ecommerce_data()
-
     if success:
-        print("\nNext step: Orchestration with Prefect!")
-
+        st.success("\nNext step: Orchestration with Prefect!")
     else:
-        print("\nFix the errors and try again")
+       st.error("\nFix the errors and try again")
